@@ -64,6 +64,25 @@ Android app
 
 **Reverse Proxy Convention:** The reverse proxy terminates TLS, upgrades WebSockets, forwards `/nusk/*` to Nusk with the `/nusk` prefix stripped, and **blocks all public access to `/internal/*`**. Therefore, Nusk binds routes at `/v1/*` and `/internal/*`.
 
+The proxy must preserve the WebSocket upgrade:
+
+```nginx
+location /nusk/ {
+    proxy_pass http://<nusk-upstream>/;
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header Authorization $http_authorization;
+    proxy_read_timeout 3600s;
+    proxy_buffering off;
+}
+
+location /internal/ {
+    deny all;
+}
+```
+
+
 ## 3. Tech Stack & Engineering Guardrails
 
 ### Required Crates
