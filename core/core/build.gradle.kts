@@ -29,15 +29,14 @@ kotlin {
 
     sourceSets {
         androidMain.dependencies {
-            implementation(libs.androidx.core.ktx)
-            implementation(libs.androidx.lifecycle.runtime.ktx)
+            api(libs.koin.android)
         }
         commonMain.dependencies {
             //put your multiplatform dependencies here
-            api(libs.koin.core)
-            api(libs.kotlinx.serialization.json)
-            api(libs.coroutines.core)
+            api(libs.bundles.koin)
+            api(libs.kermit)
         }
+        iosMain.dependencies {}
         commonTest.dependencies {
             implementation(libs.kotlin.test)
         }
@@ -46,10 +45,10 @@ kotlin {
 
 android {
     namespace = "id.neotica.core"
-    compileSdk = 35
+    compileSdk = libs.versions.android.compileSdk.get().toInt()
 
     defaultConfig {
-        minSdk = 26
+        minSdk = libs.versions.android.minSdk.get().toInt()
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         consumerProguardFiles("consumer-rules.pro")

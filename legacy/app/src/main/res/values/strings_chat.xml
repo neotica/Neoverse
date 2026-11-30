@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_empty">No conversations yet.\nStart a chat with a username.</string>
+    <string name="home_no_messages">No messages yet</string>
+
+    <string name="add_chat_title">New chat</string>
+    <string name="add_chat_prompt">Enter the exact username you want to chat with.</string>
+    <string name="add_chat_start">Start chat</string>
+
+    <string name="chat_title">Chat</string>
+    <string name="chat_empty">No messages yet. Say hello!</string>
+    <string name="chat_message_hint">Message</string>
+    <string name="chat_send">Send</string>
+    <string name="chat_delete_title">Delete chat</string>
+    <string name="chat_delete_message">Delete this conversation for you?</string>
+</resources>

@@ -10,6 +10,7 @@
 /.idea/assetWizardSettings.xml
 .DS_Store
 /build
+**/build/
 /captures
 .externalNativeBuild
 .cxx
@@ -23,10 +24,11 @@ local.properties
 /app/release
 #wear
 /neoversewear/build
+**/build/
 /neoversewear/release
 #xcode
 /iosApp/Neoverse/GoogleService-Info.plist
-/iosApp/Neoverse.xcodeproj/xcuserdata/
+/iosApp/Neoverse.xcodeproj/xcuserdata/ryomartin.xcuserdatad/UserInterfaceState.xcuserstate
 /iosApp/Neoverse.xcodeproj/project.xcworkspace/xcuserdata
 /iosApp/Neoverse.xcodeproj/project.xcworkspace/contents.xcworkspacedata
 /iosApp/Neoverse.xcodeproj/project.xcworkspace/xcshareddata

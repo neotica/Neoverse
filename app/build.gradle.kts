@@ -1,21 +1,25 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.jetbrains.kotlin.android)
-    alias(libs.plugins.google.services)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.compose.compiler)
+    alias(libs.plugins.composeMultiplatform)
+}
+
+kotlin {
+    jvmToolchain(11)
 }
 
 android {
     namespace = "id.neotica.neoverse"
-    compileSdk = 35
+    compileSdk = libs.versions.android.compileSdk.get().toInt()
 
     defaultConfig {
         applicationId = "id.neotica.neoverse"
-        minSdk = 26
-        targetSdk = 35
-        versionCode = 59
-        versionName = "1.0.1"
+        minSdk = libs.versions.android.minSdk.get().toInt()
+        targetSdk = libs.versions.android.targetSdk.get().toInt()
+        versionCode = 70
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -46,9 +50,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
-    kotlinOptions {
-        jvmTarget = "11"
-    }
     buildFeatures {
         compose = true
     }
@@ -60,18 +61,24 @@ android {
 }
 
 dependencies {
-    implementation(projects.core.database)
-    implementation(projects.core.domain)
-    implementation(projects.core.network)
-    implementation(projects.core.ui)
+    implementation(projects.core.chat)
     implementation(projects.core.core)
-    implementation(projects.feature.world)
-    implementation(projects.core.camera)
+    implementation(projects.core.domain)
+    implementation(projects.core.ktor)
+    implementation(projects.core.routes)
+    implementation(projects.core.uiShared)
+    implementation(projects.feature.auth)
+    implementation(projects.feature.chat)
+    implementation(projects.feature.home)
+    implementation(projects.feature.profile)
+
+    debugImplementation(libs.compose.ui.tooling)
 
     // Testing
-    testImplementation(libs.junit)
-    androidTestImplementation(libs.androidx.junit)
-    androidTestImplementation(libs.androidx.espresso.core)
-    androidTestImplementation(platform(libs.androidx.compose.bom))
-    androidTestImplementation(libs.androidx.ui.test.junit4)
+    testImplementation(libs.bundles.unit.test)
+    androidTestImplementation(libs.bundles.android.unit.test)
+//    testImplementation(libs.junit)
+//    androidTestImplementation(libs.androidx.junit)
+//    androidTestImplementation(libs.androidx.espresso.core)
+//    androidTestImplementation(libs.androidx.ui.test.junit4)
 }
