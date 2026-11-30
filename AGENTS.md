@@ -41,7 +41,7 @@ Kotlin/Compose Multiplatform monorepo with several apps. `:app` is now a chat-on
 - CI (`.github/workflows/release.yml`) is stale and only builds the modern app release; it runs no tests. `.github/workflows/legacy.yml` separately builds/tests the legacy app and publishes tagged releases.
 - `legacy/` is a separate Gradle 3.5 / AGP 2.3.2 project (`minSdkVersion 3`, Java 7, `HttpURLConnection`, raw `org.json`, custom WebSocket client). Do not add it to the root `Neoverse/settings.gradle.kts`; build it with `legacy/gradlew` and JDK 8.
 - Legacy backend URLs are hardcoded in `legacy/app/build.gradle` and mirror the modern app with HTTP/WS: `http://dev.neotica.id`, `http://dev.neotica.id/nusk`, `ws://dev.neotica.id/nusk/v1/ws`.
-- Legacy CI signs with `KEYSTORE_BASE_64`, `RELEASE_KEYSTORE_ALIAS`, `RELEASE_KEYSTORE_PASSWORD`, and `RELEASE_KEY_PASSWORD` when present; tagged builds require the keystore and publish a GitHub Release. Legacy builds do not use Firebase.
+- Legacy CI signs with `KEYSTORE_BASE_64`, `RELEASE_KEYSTORE_ALIAS`, `RELEASE_KEYSTORE_PASSWORD`, and `RELEASE_KEY_PASSWORD` when present; pull requests are debug-signed, and tagged builds require a valid keystore and publish a GitHub Release. Legacy builds do not use Firebase.
 
 ## Architecture notes
 - Routes live in `core/routes/src/commonMain/kotlin/id/neotica/routes/Screen.kt`. The phone chat uses `Screen.Conversation`; the old `Screen.Chat` remains for legacy Wear code.

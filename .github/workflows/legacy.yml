@@ -77,23 +77,66 @@ jobs:
           fi
 
       - name: Seed release keystore
+        if: github.event_name != 'pull_request'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE_64 }}
           KEYSTORE_ALIAS: ${{ secrets.RELEASE_KEYSTORE_ALIAS }}
           KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
+          KEYSTORE_FILE="$RUNNER_TEMP/neoverse-legacy-release.jks"
+
           if [ -z "$KEYSTORE_BASE64" ]; then
             if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-              echo "KEYSTORE_BASE_64 secret is required for tagged legacy releases." >&2
+              echo "::error::KEYSTORE_BASE_64 is required for tagged legacy releases." >&2
               exit 1
             fi
-            echo "KEYSTORE_BASE_64 is not set; falling back to debug signing."
+            echo "::warning::KEYSTORE_BASE_64 is not set; falling back to debug signing."
             exit 0
           fi
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/neoverse-legacy-release.jks"
+
+          RAW="$KEYSTORE_BASE64"
+          RAW=$(printf '%s' "$RAW" | tr -d ' \t\r\n')
+          RAW="${RAW%\"}"; RAW="${RAW#\"}"
+          RAW="${RAW%\'}"; RAW="${RAW#\'}"
+          case "$RAW" in
+            data:*) RAW="${RAW#*base64,}" ;;
+          esac
+          RAW=$(printf '%s' "$RAW" | tr -d ' \t\r\n')
+          RAW=$(printf '%s' "$RAW" | sed 'y/-_/+\//')
+
+          case $((${#RAW} % 4)) in
+            2) RAW="${RAW}==" ;;
+            3) RAW="${RAW}=" ;;
+          esac
+
+          if ! printf '%s' "$RAW" | base64 --decode > "$KEYSTORE_FILE" 2>/dev/null \
+              || [ ! -s "$KEYSTORE_FILE" ]; then
+            rm -f "$KEYSTORE_FILE"
+            if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+              echo "::error::KEYSTORE_BASE_64 is not valid base64; cannot sign tagged release." >&2
+              exit 1
+            fi
+            echo "::warning::KEYSTORE_BASE_64 could not be decoded; falling back to debug signing."
+            exit 0
+          fi
+
+          KEYTOOL_ARGS=(-list -keystore "$KEYSTORE_FILE" -storepass "$KEYSTORE_PASSWORD")
+          if [ -n "$KEYSTORE_ALIAS" ]; then
+            KEYTOOL_ARGS+=(-alias "$KEYSTORE_ALIAS")
+          fi
+          if ! keytool "${KEYTOOL_ARGS[@]}" >/dev/null 2>&1; then
+            rm -f "$KEYSTORE_FILE"
+            if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+              echo "::error::KEYSTORE_BASE_64 is not a valid keystore for the configured alias/password." >&2
+              exit 1
+            fi
+            echo "::warning::Release keystore is invalid for the configured alias/password; falling back to debug signing."
+            exit 0
+          fi
+
           {
-            echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/neoverse-legacy-release.jks"
+            echo "RELEASE_KEYSTORE_PATH=$KEYSTORE_FILE"
             printf 'RELEASE_KEYSTORE_ALIAS=%s\n' "$KEYSTORE_ALIAS"
             printf 'RELEASE_KEYSTORE_PASSWORD=%s\n' "$KEYSTORE_PASSWORD"
             printf 'RELEASE_KEY_PASSWORD=%s\n' "$KEY_PASSWORD"
