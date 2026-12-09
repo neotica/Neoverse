@@ -6,6 +6,7 @@ import org.junit.runner.RunWith;
 import org.mockito.Mock;
 import org.mockito.runners.MockitoJUnitRunner;
 
+import id.neotica.neoverse.legacy.BuildConfig;
 import id.neotica.neoverse.legacy.feature.chat.data.RealtimeClient;
 import id.neotica.neoverse.legacy.feature.settings.contract.SettingsView;
 import id.neotica.neoverse.legacy.utils.AuthManager;
@@ -34,7 +35,8 @@ public class SettingsPresenterTest {
 
         presenter.load();
 
-        verify(view).renderProfile("john", "1.0.0 (1)");
+        verify(view).renderProfile("john",
+                BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")");
     }
 
     @Test
@@ -44,7 +46,8 @@ public class SettingsPresenterTest {
 
         presenter.load();
 
-        verify(view).renderProfile("tokenuser", "1.0.0 (1)");
+        verify(view).renderProfile("tokenuser",
+                BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")");
     }
 
     @Test
