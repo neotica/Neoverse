@@ -32,6 +32,10 @@
         <activity
             android:name=".feature.chat.ui.ChatActivity"
             android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".feature.friends.ui.FriendsActivity" />
+        <activity
+            android:name=".feature.friends.ui.AddFriendActivity"
+            android:windowSoftInputMode="stateHidden|adjustResize" />
     </application>
 
 </manifest>

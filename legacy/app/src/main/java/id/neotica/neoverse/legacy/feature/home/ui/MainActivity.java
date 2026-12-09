@@ -16,6 +16,7 @@ import id.neotica.neoverse.legacy.R;
 import id.neotica.neoverse.legacy.di.AppContainer;
 import id.neotica.neoverse.legacy.feature.addchat.ui.AddChatActivity;
 import id.neotica.neoverse.legacy.feature.chat.ui.ChatActivity;
+import id.neotica.neoverse.legacy.feature.friends.ui.FriendsActivity;
 import id.neotica.neoverse.legacy.feature.home.contract.HomeView;
 import id.neotica.neoverse.legacy.feature.home.presenter.HomePresenter;
 import id.neotica.neoverse.legacy.feature.settings.ui.SettingsActivity;
@@ -58,6 +59,14 @@ public class MainActivity extends Activity implements HomeView {
             @Override
             public void onItemClick(AdapterView<?> parent, View view, int position, long id) {
                 openConversation(adapter.getItem(position));
+            }
+        });
+
+        Button friends = (Button) findViewById(R.id.btn_friends);
+        friends.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, FriendsActivity.class));
             }
         });
 

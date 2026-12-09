@@ -69,6 +69,7 @@ dependencies {
     implementation(projects.core.uiShared)
     implementation(projects.feature.auth)
     implementation(projects.feature.chat)
+    implementation(projects.feature.friend)
     implementation(projects.feature.home)
     implementation(projects.feature.profile)
 

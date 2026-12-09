@@ -1,144 +1,189 @@
 package id.neotica.friend
 
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import id.neotica.domain.ApiResult
-import id.neotica.domain.local.CurrentUserRepository
-import id.neotica.domain.local.FriendDaoRepository
-import id.neotica.domain.model.chat.ChatRoom
-import id.neotica.domain.model.chat.ParentNeo
-import id.neotica.domain.model.User
-import id.neotica.domain.remote.ChatRepository
-import id.neotica.domain.remote.UserRepository
-import id.neotica.domain.usecase.GetUserIdUseCase
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import id.neotica.domain.model.chat.Conversation
+import id.neotica.domain.model.chat.Friend
+import id.neotica.domain.model.chat.FriendRequest
+import id.neotica.domain.model.chat.FriendRequestDirection
+import id.neotica.domain.remote.ConversationRepository
+import id.neotica.domain.remote.FriendRepository
+import id.neotica.domain.session.SessionRepository
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class FriendViewModel(
-    private val userRepo: UserRepository,
-    private val chatRepo: ChatRepository,
-    private val databaseRepo: FriendDaoRepository,
-    private val userDatabase: CurrentUserRepository,
-    private val getUserIdUseCase: GetUserIdUseCase
-): ViewModel() {
+    private val friendRepository: FriendRepository,
+    private val conversationRepository: ConversationRepository,
+    private val session: SessionRepository,
+) : ViewModel() {
 
-    private var _userList: MutableStateFlow<ApiResult<List<User>>> = MutableStateFlow(ApiResult.Loading())
-    val userList = _userList.asStateFlow()
+    private val _state = MutableStateFlow(FriendState())
+    val state = _state.asStateFlow()
 
-    private val _chatroom = MutableStateFlow<ApiResult<List<ParentNeo<ChatRoom>>>>(ApiResult.Loading())
-    val chatroom = _chatroom.asStateFlow()
+    private val _events = Channel<FriendEvent>(Channel.BUFFERED)
+    val events = _events.receiveAsFlow()
 
-    private var _user: MutableStateFlow<ApiResult<User?>> = MutableStateFlow(ApiResult.Loading())
+    fun load() {
+        if (!session.isLoggedIn()) {
+            _events.trySend(FriendEvent.RequireLogin)
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(isLoading = true, error = null) }
+            val friendsResult = friendRepository.getFriends()
+            val requestsResult = friendRepository.getFriendRequests()
 
-    private var _userEntity: MutableStateFlow<ApiResult<User?>> = MutableStateFlow(
-        ApiResult.Loading())
-    val user = _userEntity.asStateFlow()
+            val friends = (friendsResult as? ApiResult.Success)?.data.orEmpty()
+            val requests = (requestsResult as? ApiResult.Success)?.data.orEmpty()
+            val error = when {
+                friendsResult is ApiResult.Error -> friendsResult.errorMessage
+                requestsResult is ApiResult.Error -> requestsResult.errorMessage
+                else -> null
+            }
 
-    private var _friendList: MutableStateFlow<ApiResult<List<User>>> = MutableStateFlow(ApiResult.Loading())
-    val friendList = _friendList.asStateFlow()
-
-    private var _friendProfile: MutableStateFlow<ApiResult<User?>> = MutableStateFlow(ApiResult.Loading())
-    val friendProfile = _friendProfile.asStateFlow()
-
-    private var _sheetState: MutableStateFlow<Boolean> = MutableStateFlow(false)
-    val sheetState = _sheetState.asStateFlow()
-
-    fun currentUserId(): String = getUserIdUseCase.invoke()
-    private fun currentUserName(): String = _userEntity.value.data?.username ?: ""
-
-    init {
-        getUser()
-    }
-
-    private fun getUser() = viewModelScope.launch {
-        val userData = userDatabase.getUser()
-        userData.collect {
-            if (it.isEmpty()) {
-                _user.value.data?.let { remoteUser ->
-                }
-            } else {
-                _userEntity.value = ApiResult.Success(it[0])
+            _state.update {
+                it.copy(
+                    friends = friends,
+                    requests = requests,
+                    isLoading = false,
+                    error = error,
+                )
             }
         }
     }
 
-    fun isLoggedIn(): Boolean {
-        return getUserIdUseCase.invoke().isNotEmpty()
+    fun onAddDialogOpen() {
+        _state.update { it.copy(isAddDialogVisible = true, addUsername = "") }
     }
 
-    fun getFriendsRoom() = databaseRepo.getFriends()
-
-    fun addFriendList(friends: List<User>) = viewModelScope.launch {
-        databaseRepo.addFriendList(friends)
+    fun onAddDialogDismiss() {
+        if (_state.value.isSending) return
+        _state.update { it.copy(isAddDialogVisible = false) }
     }
 
-    // TODO: Add stateFlow for addFriend and unFriend, use viewModelScope.
-    fun addFriend(friend: User) = CoroutineScope(Dispatchers.IO).launch {
-        userRepo.addFriend(friend)
-        databaseRepo.addFriend(friend)
+    fun onAddUsernameChange(value: String) {
+        _state.update { it.copy(addUsername = value) }
     }
 
-    fun getFriendProfile(userId: String) = viewModelScope.launch {
-        val user = userRepo.getUserDetail(userId)
-        _friendProfile.value = ApiResult.Loading()
-        _friendProfile.value = user
-    }
+    fun sendFriendRequest() {
+        val username = _state.value.addUsername.trim()
+        if (username.isEmpty()) {
+            _state.update { it.copy(toastMessage = "Enter a username.") }
+            return
+        }
+        if (_state.value.isSending) return
 
-    fun makeFriendNull() = viewModelScope.launch {
-        _friendProfile.value = ApiResult.Success(null)
-    }
-
-    fun setBottomSheetState(state: Boolean) {
-        _sheetState.value = state
-    }
-
-    fun unFriend(friend: User) = CoroutineScope(Dispatchers.IO).launch {
-        userRepo.unfriend(friend)
-        databaseRepo.unfriend(friend.username)
-    }
-
-    fun searchFriend(username: String) = viewModelScope.launch {
-        val user = userRepo.searchUser(username)
-        _userList.value = ApiResult.Loading()
-        _userList.value = user
-    }
-
-    fun getFriends() = viewModelScope.launch {
-        _friendList.value = ApiResult.Loading()
-        userRepo.getFriends().collect {
-            _friendList.value = it
+        viewModelScope.launch {
+            _state.update { it.copy(isSending = true) }
+            when (val result = friendRepository.sendFriendRequest(username)) {
+                is ApiResult.Success -> {
+                    _state.update {
+                        it.copy(
+                            isSending = false,
+                            isAddDialogVisible = false,
+                            addUsername = "",
+                            toastMessage = "Friend request sent.",
+                        )
+                    }
+                    load()
+                }
+                is ApiResult.Error -> {
+                    _state.update {
+                        it.copy(
+                            isSending = false,
+                            toastMessage = result.errorMessage ?: "Unable to send friend request.",
+                        )
+                    }
+                }
+                is ApiResult.Loading -> Unit
+            }
         }
     }
 
-    fun getChatroom() = viewModelScope.launch {
-        chatRepo.getAllChatrooms().collect {
-            _chatroom.value = it
+    fun acceptRequest(request: FriendRequest) {
+        viewModelScope.launch {
+            when (val result = friendRepository.acceptFriendRequest(request.id)) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(toastMessage = "Friend added.") }
+                    load()
+                }
+                is ApiResult.Error -> {
+                    _state.update {
+                        it.copy(toastMessage = result.errorMessage ?: "Unable to accept request.")
+                    }
+                }
+                is ApiResult.Loading -> Unit
+            }
         }
     }
 
-    fun addChatroom(user2: String, user: User, roomId: String) = viewModelScope.launch {
-        currentUserName().let {
-            val chatroomDetail = ChatRoom(
-                id = roomId,
-                name = currentUserId()+ user.userId,
-                user1 = it,
-                user2 = user2,
-                user1id = currentUserId(),
-                user2id = user.userId
-            )
-            chatRepo.addChatroom(chatroomDetail)
+    fun declineOrCancelRequest(request: FriendRequest) {
+        viewModelScope.launch {
+            when (val result = friendRepository.declineOrCancelFriendRequest(request.id)) {
+                is ApiResult.Success -> {
+                    _state.update {
+                        it.copy(
+                            toastMessage = if (request.direction == FriendRequestDirection.INCOMING) {
+                                "Request declined."
+                            } else {
+                                "Request cancelled."
+                            }
+                        )
+                    }
+                    load()
+                }
+                is ApiResult.Error -> {
+                    _state.update {
+                        it.copy(toastMessage = result.errorMessage ?: "Unable to update request.")
+                    }
+                }
+                is ApiResult.Loading -> Unit
+            }
         }
     }
 
-    fun getRoomFiltered(user: String, chatroom: List<ChatRoom>): ChatRoom? {
-        val find1 = chatroom.find {
-            currentUserId()+user == it.name || user+currentUserId() == it.name
+    fun unfriend(friend: Friend) {
+        viewModelScope.launch {
+            when (val result = friendRepository.unfriend(friend.id)) {
+                is ApiResult.Success -> {
+                    _state.update { it.copy(toastMessage = "Friend removed.") }
+                    load()
+                }
+                is ApiResult.Error -> {
+                    _state.update {
+                        it.copy(toastMessage = result.errorMessage ?: "Unable to remove friend.")
+                    }
+                }
+                is ApiResult.Loading -> Unit
+            }
         }
-        Log.d("isUserExist", "find: $find1")
-        return find1
+    }
+
+    fun startChat(friend: Friend) {
+        viewModelScope.launch {
+            when (val result = conversationRepository.getOrCreateConversation(friend.username)) {
+                is ApiResult.Success -> {
+                    result.data?.let { conversation ->
+                        _events.send(FriendEvent.OpenConversation(conversation))
+                    }
+                }
+                is ApiResult.Error -> {
+                    _state.update {
+                        it.copy(toastMessage = result.errorMessage ?: "Unable to start chat.")
+                    }
+                }
+                is ApiResult.Loading -> Unit
+            }
+        }
+    }
+
+    fun onToastDismissed() {
+        _state.update { it.copy(toastMessage = null) }
     }
 }

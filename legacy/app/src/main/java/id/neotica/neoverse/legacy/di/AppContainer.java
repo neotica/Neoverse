@@ -9,6 +9,8 @@ import id.neotica.neoverse.legacy.feature.chat.data.ChatRepository;
 import id.neotica.neoverse.legacy.feature.chat.data.ChatRepositoryImpl;
 import id.neotica.neoverse.legacy.feature.chat.data.RealtimeClient;
 import id.neotica.neoverse.legacy.feature.chat.data.RealtimeClientImpl;
+import id.neotica.neoverse.legacy.feature.friends.data.FriendRepository;
+import id.neotica.neoverse.legacy.feature.friends.data.FriendRepositoryImpl;
 import id.neotica.neoverse.legacy.network.ApiHttpClient;
 import id.neotica.neoverse.legacy.utils.AuthManager;
 
@@ -23,6 +25,7 @@ public final class AppContainer {
     public final AuthRepository authRepository;
     public final SessionManager sessionManager;
     public final ChatRepository chatRepository;
+    public final FriendRepository friendRepository;
     public final RealtimeClient realtimeClient;
 
     private AppContainer(Context context) {
@@ -32,6 +35,7 @@ public final class AppContainer {
         authRepository = new AuthRepositoryImpl(http);
         sessionManager = new SessionManager(authManager, authRepository);
         chatRepository = new ChatRepositoryImpl(http, sessionManager);
+        friendRepository = new FriendRepositoryImpl(http, sessionManager);
         realtimeClient = new RealtimeClientImpl(sessionManager);
     }
 

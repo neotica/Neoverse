@@ -18,11 +18,11 @@ Nusk is a lightweight, standalone 1:1 plain-text chat service optimized for low 
 - REST conversation list, message history/backfill, and send.
 - WebSocket live delivery with heartbeats and token-expiry enforcement.
 - Per-user conversation hiding (unhides on new message).
+- Friend requests, acceptance, decline/cancel, friend list, and unfriending (REST only).
 - Account-deletion cleanup (internal server-side cascade + client fallback).
 
 ### Out of Scope (v1)
 
-- Friend graph, friend requests, or contact lists.
 - Group conversations.
 - Push notifications.
 - Avatars, image messages, or file uploads (`avatarUrl` is always `null`).
@@ -35,53 +35,24 @@ Nusk is a lightweight, standalone 1:1 plain-text chat service optimized for low 
 
 | Concern | Service | Public URL |
 |---|---|---|
-| Authentication | Existing auth service | `{AUTH_SERVICE_URL}` |
-| Chat REST | Nusk | `{NUSK_BASE_URL}` |
-| Chat WebSocket | Nusk | `{NUSK_WS_URL}` |
-
-URLs are environment-specific placeholders:
-
-- `{AUTH_SERVICE_URL}` — auth service base URL.
-- `{NUSK_BASE_URL}` — public Nusk base including `/nusk/v1/`.
-- `{NUSK_WS_URL}` — public Nusk WebSocket URL.
-
-Endpoint sections below use service-root paths (`/v1/...`). The public client
-base `{NUSK_BASE_URL}` already includes `/nusk/v1/`, so the Android client calls
-`/health`, `/conversations`, etc.
+| Authentication | Existing auth service | `https://dev.neotica.id` |
+| Chat REST | Nusk | `https://dev.neotica.id/nusk` |
+| Chat WebSocket | Nusk | `wss://dev.neotica.id/nusk/v1/ws` |
 
 Nusk is a resource server. It does not issue JWTs and does not share a database with the auth service.
 
 ```text
 Android app
-  ├── POST/GET auth ──────────────► {AUTH_SERVICE_URL}
-  └── REST + WebSocket ───────────► {NUSK_BASE_URL} (proxy strips /nusk)
+  ├── POST/GET auth ──────────────► dev.neotica.id
+  └── REST + WebSocket ───────────► dev.neotica.id/nusk (reverse proxy strips /nusk)
                                          │
                                          ├── validates auth access JWT
                                          ├── Postgres: chat_users, conversations, direct_conversations,
                                          │             conversation_members, messages
-                                         └── auth3 lookup ──► {AUTH_SERVICE_URL}
+                                         └── internal user lookup ──► AUTH_SERVICE_URL
 ```
 
 **Reverse Proxy Convention:** The reverse proxy terminates TLS, upgrades WebSockets, forwards `/nusk/*` to Nusk with the `/nusk` prefix stripped, and **blocks all public access to `/internal/*`**. Therefore, Nusk binds routes at `/v1/*` and `/internal/*`.
-
-The proxy must preserve the WebSocket upgrade:
-
-```nginx
-location /nusk/ {
-    proxy_pass http://<nusk-upstream>/;
-    proxy_http_version 1.1;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection "upgrade";
-    proxy_set_header Authorization $http_authorization;
-    proxy_read_timeout 3600s;
-    proxy_buffering off;
-}
-
-location /internal/ {
-    deny all;
-}
-```
-
 
 ## 3. Tech Stack & Engineering Guardrails
 
@@ -96,6 +67,7 @@ location /internal/ {
 - **IDs & Time:** `uuid` (`v4`, `v7`, `serde`), `chrono` (`serde`)
 - **Concurrency & Rate Limiting:** `dashmap` (connection hub), `moka` (`future` feature) or `governor` with bounded/TTL eviction
 - **Errors & Logging:** `thiserror`, `tracing`, `tracing-subscriber` (`env-filter`, `json` optional)
+- **Local env:** `dotenvy` (loads `../.env` before config; production uses process environment)
 
 ### Strict Performance & Safety Rules
 
@@ -127,10 +99,11 @@ nusk/
 │   │   ├── mod.rs
 │   │   ├── jwt.rs              # AuthUser extractor + JWT verification
 │   │   ├── service_token.rs    # ServiceAuth extractor for /internal/* (constant-time compare)
-│   │   └── client.rs           # Reqwest client for auth3 checks and username lookups
+│   │   └── client.rs           # Reqwest client for auth service internal lookups
 │   ├── db/
 │   │   ├── mod.rs
 │   │   ├── conversations.rs    # Inbox, create/get 1:1, hide, membership check
+│   │   ├── friends.rs          # Friend requests, kinships, friend list
 │   │   ├── messages.rs         # Send (idempotent), cursor pagination, backfill
 │   │   └── users.rs            # chat_users upsert & account deletion cascade
 │   ├── rate_limit.rs           # Bounded per-user sliding/token-bucket limiter
@@ -138,6 +111,7 @@ nusk/
 │   │   ├── mod.rs              # Router assembly
 │   │   ├── health.rs           # GET /v1/health
 │   │   ├── conversations.rs    # GET/POST /v1/conversations, DELETE /v1/conversations/{id}
+│   │   ├── friends.rs          # Friend requests, accept/decline/cancel, list, unfriend
 │   │   ├── messages.rs         # GET/POST /v1/conversations/{id}/messages
 │   │   ├── me.rs               # DELETE /v1/me
 │   │   └── internal.rs         # DELETE /internal/users/{id}
@@ -164,28 +138,32 @@ Nusk validates:
 - Signature & allowed algorithm (explicitly configured via `JWT_ALGORITHM`, default `HS256`, using `JWT_SECRET`).
 - `exp` (not expired).
 - `iss` (validated if `JWT_ISSUER` is non-empty).
-- Identity:
-  - `id` claim (or `sub` fallback): valid UUID string (caller's `user_id`).
-  - `username`: optional. If missing, Nusk resolves the caller through auth3 and caches the result.
+- Required claims:
+   - `id` (neoserver/auth3) or `sub` (fallback): valid UUID string (caller's `user_id`).
+   - `username`: optional. When absent or empty (current auth3 tokens), nusk resolves it via `GET /auth/user/username` and caches it.
 
-Expose `AuthUser { user_id: Uuid, exp: i64, ... }` as an Axum `FromRequestParts` extractor.
+Expose `AuthUser { user_id: Uuid, username: String, exp: i64 }` as an Axum `FromRequestParts` extractor.
 
-### Auth3 Lookups (Outbound from Nusk)
+### Internal Auth Service Lookups (Outbound from Nusk)
 
-Nusk uses auth3 instead of dedicated internal auth routes:
+Nusk resolves exact usernames through the auth service (neoserver/auth3):
 
 ```http
 GET {AUTH_SERVICE_URL}/auth/check
 Username: <username>
+
 GET {AUTH_SERVICE_URL}/auth/user/username
+Authorization: Bearer <accessToken>
 ```
 
-- `/auth/check` resolves an exact target username.
-- `/auth/user/username` resolves the caller when the JWT has no username claim.
-- Cache lookup results to respect auth3 rate limits.
-- `404` from `/auth/check` returns `404 USER_NOT_FOUND` to the caller.
-- `5xx`/timeout returns `500 INTERNAL_ERROR`.
-- No `/internal/auth/*` routes are required.
+Expected responses:
+
+- `200 OK` on `/auth/check`: `NeoUser` JSON containing `id` and `username` (other fields are ignored).
+- `200 OK` on `/auth/user/username`: plain-text username (JSON string is also accepted).
+- `404 Not Found` on `/auth/check`: return `404 USER_NOT_FOUND` to caller.
+- `401` / `5xx` / timeout: log error and return `500 INTERNAL_ERROR` (or `502`/`503` mapped to `INTERNAL_ERROR`). Set a short timeout (e.g., 5 seconds).
+- auth3 rate-limits `/auth/check` to **10 requests / 15 minutes per IP** with escalating blocks; nusk caches lookup results (TTL + capacity) and must stay within that budget.
+- `X-Service-Token` is not required by auth3 for these outbound calls; `SERVICE_TOKEN` still protects nusk's inbound `/internal/*` route.
 
 ### Internal Cleanup Route (Inbound to Nusk)
 
@@ -200,7 +178,7 @@ X-Service-Token: <SERVICE_TOKEN>
 
 ## 6. Database Schema (PostgreSQL + SQLx Migrations)
 
-Place in `migrations/0001_init.sql`. Run automatically on startup when `RUN_MIGRATIONS=true` (default `true`).
+Place in `../migrations/0001_init.sql`. Run automatically on startup when `RUN_MIGRATIONS=true` (default `true`). See [`DATABASE.md`](DATABASE.md) for the ER diagram, index rationale, invariants, and common queries.
 
 ```sql
 create table chat_users (
@@ -255,14 +233,42 @@ create table messages (
 -- UUIDv7 ids are monotonically time-ordered; supports fast before/after range scans
 create index messages_conversation_id_idx
     on messages (conversation_id, id desc);
+
+-- Accepted friendships, one row per unordered pair
+create table kinships (
+    user_low   uuid not null,
+    user_high  uuid not null,
+    created_at timestamptz not null default now(),
+    primary key (user_low, user_high),
+    constraint kinships_ordered_pair check (user_low < user_high)
+);
+
+create index kinships_user_high_idx on kinships (user_high);
+
+-- Pending friend requests; resolved rows are deleted (no history)
+create table friend_requests (
+    id          uuid primary key,
+    sender_id   uuid not null,
+    receiver_id uuid not null,
+    created_at  timestamptz not null default now(),
+    constraint friend_requests_no_self check (sender_id <> receiver_id)
+);
+
+-- Exactly one pending request per unordered pair, in either direction
+create unique index friend_requests_pair_idx
+    on friend_requests (least(sender_id, receiver_id), greatest(sender_id, receiver_id));
+
+create index friend_requests_receiver_idx on friend_requests (receiver_id);
+create index friend_requests_sender_idx on friend_requests (sender_id);
 ```
 
 ### Schema Implementation Notes
 
 - **Message IDs:** Generate `Uuid::now_v7()` on the server. Use `id` directly for `before` and `after` cursor range queries.
 - **`last_message_preview`:** Denormalized preview (first 200 Unicode scalar values of `body`) updated inside the same transaction as `conversations.updated_at` when a message is inserted. Eliminates `LATERAL` joins on `GET /v1/conversations`.
-- **1:1 Pair Ordering:** Always compute `(user_low, user_high) = if a < b { (a, b) } else { (b, a) }` in application code before inserting/querying `direct_conversations`.
-- **Deleted Peer Fallback:** When a peer deletes their account, their `chat_users` row is removed, but the surviving member still owns the conversation and messages. Derive the peer's UUID from `direct_conversations` (`user_low` or `user_high`) and `LEFT JOIN chat_users`; if no `chat_users` row exists, return `username: "deleted_user"` (or empty fallback) rather than failing the query.
+- **1:1 Pair Ordering:** Always compute `(user_low, user_high) = if a < b { (a, b) } else { (b, a) }` in application code before inserting/querying `direct_conversations` or `kinships`.
+- **Friend Requests:** `friend_requests` is pending-only; accept/decline/cancel deletes the row. A unique expression index prevents duplicate or reverse pending requests for the same unordered pair.
+- **Deleted Peer Fallback:** When a peer deletes their account, their `chat_users` row is removed, but the surviving member still owns the conversation and messages. Derive the peer's UUID from `direct_conversations` (`user_low` or `user_high`) and `LEFT JOIN chat_users`; if no `chat_users` row exists, return `username: "deleted_user"` (or empty fallback) rather than failing the query. Account deletion also removes the user's pending requests and kinships.
 
 ## 7. REST API Contract
 
@@ -377,9 +383,9 @@ Rules:
    - Insert into `messages` with `ON CONFLICT (conversation_id, client_message_id) DO NOTHING RETURNING ...`.
    - **If conflict (duplicate `clientMessageId`):** fetch and return the existing message with **`200 OK`**. Do **not** re-broadcast WebSocket events.
    - **If newly inserted:**
-     - Update `conversations` setting `updated_at = created_at` and `last_message_preview = <first 200 chars of body>`.
-     - Unhide conversation for all members (`UPDATE conversation_members SET hidden_at = NULL WHERE conversation_id = $1 AND hidden_at IS NOT NULL`).
-     - Commit transaction **before** broadcasting.
+      - Update `conversations` setting `updated_at = created_at` and `last_message_preview = <first 200 chars of body>`.
+      - Unhide conversation for all members (`UPDATE conversation_members SET hidden_at = NULL WHERE conversation_id = $1 AND hidden_at IS NOT NULL`).
+      - Commit transaction **before** broadcasting.
 4. After commit, fetch current member user IDs for the conversation and broadcast to each member's connected WebSocket sessions:
    - `message.created`
    - `conversation.updated` (tailored per recipient so each user sees the *other* participant in `peer`)
@@ -392,6 +398,88 @@ Requires `AuthUser`. Caller must be a member (`404`/`403` as above).
 - Sets `hidden_at = now()` on `conversation_members` for `(conversationId, caller.user_id)` only.
 - Returns `204 No Content`.
 
+### `POST /v1/friends/requests`
+
+Requires `AuthUser`. Rate limit: **10 req / min / user**.
+
+Request:
+
+```json
+{ "username": "jdoe" }
+```
+
+Behavior:
+
+1. Trim username; if empty, return `400 INVALID_REQUEST`.
+2. Look up the target through auth3; `404` -> `404 USER_NOT_FOUND`.
+3. If target is the caller, return `400 SELF_FRIEND`.
+4. If a kinship already exists, return `409 ALREADY_FRIENDS`.
+5. If a pending request already exists in either direction, return `409 FRIEND_REQUEST_EXISTS`.
+6. Upsert both users into `chat_users`, insert the pending request, and return `201 Created`.
+
+Response (`FriendRequestDto`):
+
+```json
+{
+  "id": "01950f8d-8f3c-764b-9fc1-7b2f4f1a1c22",
+  "peer": {
+    "id": "e7e4b3bd-4f5f-4a9d-8df2-7ee5c3e9b3e1",
+    "username": "jdoe",
+    "avatarUrl": null
+  },
+  "direction": "outgoing",
+  "createdAt": 1780000000000
+}
+```
+
+### `GET /v1/friends/requests`
+
+Requires `AuthUser`. Returns all pending requests involving the caller, ordered `createdAt DESC`. `direction` is `incoming` or `outgoing`.
+
+```json
+{ "data": [ /* FriendRequestDto */ ] }
+```
+
+### `POST /v1/friends/requests/{requestId}/accept`
+
+Requires `AuthUser`. Only the receiver can accept.
+
+- Missing request, wrong recipient, or already-resolved request -> `404 FRIEND_REQUEST_NOT_FOUND`.
+- On success: inserts the ordered `(user_low, user_high)` kinship, deletes the request, and returns `200 OK`.
+
+Response (`FriendDto`):
+
+```json
+{
+  "id": "e7e4b3bd-4f5f-4a9d-8df2-7ee5c3e9b3e1",
+  "username": "jdoe",
+  "avatarUrl": null,
+  "friendsSince": 1780000005000
+}
+```
+
+### `DELETE /v1/friends/requests/{requestId}`
+
+Requires `AuthUser`. The receiver declines or the sender cancels.
+
+- Deletes only if the caller is the sender or receiver.
+- Missing/unauthorized request -> `404 FRIEND_REQUEST_NOT_FOUND`.
+- Returns `204 No Content`.
+
+### `GET /v1/friends`
+
+Requires `AuthUser`. Returns the caller's full accepted friend list (unpaginated), ordered `friendsSince DESC`.
+
+```json
+{ "data": [ /* FriendDto */ ] }
+```
+
+### `DELETE /v1/friends/{userId}`
+
+Requires `AuthUser`. Removes the kinship if present; idempotent. Returns `204 No Content`.
+
+Friend endpoints are REST-only in v1; they do not broadcast WebSocket events.
+
 ### `DELETE /v1/me`
 
 Requires `AuthUser`.
@@ -399,6 +487,8 @@ Requires `AuthUser`.
 Runs shared `delete_user_chat_data(user_id)`:
 
 1. In a DB transaction:
+   - `DELETE FROM friend_requests WHERE sender_id = $1 OR receiver_id = $1`
+   - `DELETE FROM kinships WHERE user_low = $1 OR user_high = $1`
    - `DELETE FROM conversation_members WHERE user_id = $1`
    - `DELETE FROM conversations c WHERE NOT EXISTS (SELECT 1 FROM conversation_members m WHERE m.conversation_id = c.id)` (cascades to `messages` and `direct_conversations`)
    - `DELETE FROM chat_users WHERE user_id = $1`
@@ -410,14 +500,14 @@ Runs shared `delete_user_chat_data(user_id)`:
 ### Endpoint & Handshake
 
 ```text
-{NUSK_WS_URL}
+wss://dev.neotica.id/nusk/v1/ws
 Authorization: Bearer <accessToken>
 ```
 
 - Validate JWT during HTTP upgrade handshake before upgrading.
-  - Missing/invalid/expired token -> HTTP `401 UNAUTHORIZED` (do not upgrade).
+   - Missing/invalid/expired token -> HTTP `401 UNAUTHORIZED` (do not upgrade).
 - Enforce `MAX_CONNECTIONS_PER_USER` (default `5`):
-  - If the user already has `MAX_CONNECTIONS_PER_USER` open sockets, reject the upgrade with HTTP `429 RATE_LIMITED` (with `Retry-After: 5`).
+   - If the user already has `MAX_CONNECTIONS_PER_USER` open sockets, reject the upgrade with HTTP `429 RATE_LIMITED` (with `Retry-After: 5`).
 - No per-conversation subscription protocol: once connected, the server pushes events for every conversation the user belongs to.
 
 ### Outbound Server Events (JSON Text Frames)
@@ -426,15 +516,15 @@ Authorization: Bearer <accessToken>
 
 ```json
 {
-  "type": "message.created",
-  "conversationId": "7d2e4af0-9f43-4c7d-b2c8-6a5f0f2f1c11",
-  "message": {
-    "id": "01950f8d-8f3c-764b-9fc1-7b2f4f1a1c22",
-    "conversationId": "7d2e4af0-9f43-4c7d-b2c8-6a5f0f2f1c11",
-    "senderId": "e7e4b3bd-4f5f-4a9d-8df2-7ee5c3e9b3e1",
-    "body": "see you tomorrow",
-    "createdAt": 1780000005000
-  }
+   "type": "message.created",
+   "conversationId": "7d2e4af0-9f43-4c7d-b2c8-6a5f0f2f1c11",
+   "message": {
+      "id": "01950f8d-8f3c-764b-9fc1-7b2f4f1a1c22",
+      "conversationId": "7d2e4af0-9f43-4c7d-b2c8-6a5f0f2f1c11",
+      "senderId": "e7e4b3bd-4f5f-4a9d-8df2-7ee5c3e9b3e1",
+      "body": "see you tomorrow",
+      "createdAt": 1780000005000
+   }
 }
 ```
 
@@ -442,18 +532,18 @@ Authorization: Bearer <accessToken>
 
 ```json
 {
-  "type": "conversation.updated",
-  "conversation": {
-    "id": "7d2e4af0-9f43-4c7d-b2c8-6a5f0f2f1c11",
-    "peer": {
-      "id": "e7e4b3bd-4f5f-4a9d-8df2-7ee5c3e9b3e1",
-      "username": "jdoe",
-      "avatarUrl": null
-    },
-    "lastMessage": "see you tomorrow",
-    "createdAt": 1780000000000,
-    "updatedAt": 1780000005000
-  }
+   "type": "conversation.updated",
+   "conversation": {
+      "id": "7d2e4af0-9f43-4c7d-b2c8-6a5f0f2f1c11",
+      "peer": {
+         "id": "e7e4b3bd-4f5f-4a9d-8df2-7ee5c3e9b3e1",
+         "username": "jdoe",
+         "avatarUrl": null
+      },
+      "lastMessage": "see you tomorrow",
+      "createdAt": 1780000000000,
+      "updatedAt": 1780000005000
+   }
 }
 ```
 
@@ -479,6 +569,7 @@ Return `429 Too Many Requests` with header `Retry-After: <seconds>` and JSON err
 
 - `POST /v1/conversations`: **10 / min / user**
 - `POST /v1/conversations/{id}/messages`: **30 / min / user**
+- `POST /v1/friends/requests`: **10 / min / user**
 - `GET /v1/ws` (concurrent): **`MAX_CONNECTIONS_PER_USER`** (default `5`)
 
 ### Request Size Limits
@@ -489,18 +580,18 @@ Return `429 Too Many Requests` with header `Retry-After: <seconds>` and JSON err
 
 ```json
 {
-  "code": "CONVERSATION_NOT_FOUND",
-  "message": "Conversation not found"
+   "code": "CONVERSATION_NOT_FOUND",
+   "message": "Conversation not found"
 }
 ```
 
 | HTTP Status | Code Examples |
 |---|---|
-| `400` | `INVALID_REQUEST`, `SELF_CONVERSATION`, `EMPTY_MESSAGE` |
+| `400` | `INVALID_REQUEST`, `SELF_CONVERSATION`, `EMPTY_MESSAGE`, `SELF_FRIEND` |
 | `401` | `UNAUTHORIZED` |
 | `403` | `NOT_A_MEMBER` |
-| `404` | `USER_NOT_FOUND`, `CONVERSATION_NOT_FOUND` |
-| `409` | `CONVERSATION_CONFLICT` |
+| `404` | `USER_NOT_FOUND`, `CONVERSATION_NOT_FOUND`, `FRIEND_REQUEST_NOT_FOUND` |
+| `409` | `CONVERSATION_CONFLICT`, `ALREADY_FRIENDS`, `FRIEND_REQUEST_EXISTS` |
 | `429` | `RATE_LIMITED` |
 | `500` | `INTERNAL_ERROR` |
 
@@ -510,20 +601,20 @@ Return `429 Too Many Requests` with header `Retry-After: <seconds>` and JSON err
 |---|---|---|---|
 | `HOST` | No | `0.0.0.0` | Bind address |
 | `PORT` | No | `8078` | HTTP port |
-| `DATABASE_URL` | **Yes** | — | Postgres URL (`postgres://user:pass@host:5432/nusk`) |
+| `DATABASE_URL` | **Yes** | — | Postgres URL (`postgres://user:pass@host:5433/db_nusk`) |
 | `DATABASE_MAX_CONNECTIONS` | No | `8` | SQLx pool max connections |
 | `RUN_MIGRATIONS` | No | `true` | Run embedded SQLx migrations on boot |
 | `JWT_SECRET` | **Yes** | — | Shared HMAC secret for access tokens |
 | `JWT_ALGORITHM` | No | `HS256` | JWT signing algorithm (`HS256`, `HS384`, `HS512`) |
 | `JWT_ISSUER` | No | `""` | Expected `iss` claim if non-empty |
-| `AUTH_SERVICE_URL` | **Yes** | — | auth3 base URL |
+| `AUTH_SERVICE_URL` | **Yes** | — | Internal auth service base URL |
 | `SERVICE_TOKEN` | **Yes** | — | Shared secret for `X-Service-Token` |
 | `MAX_CONNECTIONS_PER_USER` | No | `5` | Max concurrent WebSockets per user |
 | `RUST_LOG` | No | `nusk=info,tower_http=info` | Tracing filter |
 
 ## 11. Dockerfile & Deployment Requirements
 
-Provide a multi-stage `Dockerfile`:
+Provide a multi-stage `../Dockerfile`:
 
 - **Builder:** `rust:1-slim` (release build with `strip = true`, `lto = "thin"` in `[profile.release]`).
 - **Runtime:** `debian:bookworm-slim` or `gcr.io/distroless/cc-debian12` with `ca-certificates`, running as a non-root user.
@@ -533,11 +624,11 @@ Provide a multi-stage `Dockerfile`:
 
 Implement in this order, compiling and checking at each step:
 
-1. **Bootstrap:** `Cargo.toml`, `config.rs`, `error.rs`, `migrations/0001_init.sql`, `main.rs`, `GET /v1/health`.
+1. **Bootstrap:** `../Cargo.toml`, `config.rs`, `error.rs`, `migrations/0001_init.sql`, `main.rs`, `GET /v1/health`.
 2. **Auth:** `auth/jwt.rs` (`AuthUser`), `auth/service_token.rs`, `auth/client.rs`.
 3. **REST Core:** `db/` queries + `conversations`, `messages`, `me`, and `internal` routes + `rate_limit.rs`.
 4. **WebSocket Layer:** `ws/hub.rs` + `ws/handler.rs` (heartbeat, `4401` exp timer, `4410` graceful shutdown, fan-out after DB commit).
-5. **Automated Acceptance Tests (`tests/integration.rs`):**
+5. **Automated Acceptance Tests (`../tests/integration.rs`):**
    Use a local mock HTTP server (e.g., `axum` or `wiremock`) for `AUTH_SERVICE_URL` and a test Postgres DB to verify all 10 cases:
    - [ ] Valid JWT connects to `/v1/ws`; invalid/expired JWT rejected (`401`).
    - [ ] `POST /v1/conversations` creates a 1:1 conversation and returns the exact same ID on repeat or reversed-user calls; rejects self-conversation (`400`) and unknown users (`404`).
@@ -547,8 +638,9 @@ Implement in this order, compiling and checking at each step:
    - [ ] `before` and `after` cursor pagination return accurate slices and `nextCursor`.
    - [ ] `DELETE /v1/conversations/{id}` hides only for the caller, and a new message unhides it for both.
    - [ ] `DELETE /v1/me` and `DELETE /internal/users/{id}` remove the user's membership and `chat_users`, delete orphaned conversations/messages, keep conversations with a remaining member intact, and close active sockets with `4403`.
+   - [ ] Friend lifecycle: send/accept/list, incoming vs outgoing, decline/cancel, unfriend, duplicate/reverse requests, and account-deletion cleanup.
    - [ ] Expiring JWT during an open WebSocket session closes with `4401`; server shutdown closes with `4410`.
-   - [ ] Rate limits return `429` with `Retry-After` on conversation creation, message sending, and exceeding `MAX_CONNECTIONS_PER_USER`.
+   - [ ] Rate limits return `429` with `Retry-After` on conversation creation, message sending, friend-request sending, and exceeding `MAX_CONNECTIONS_PER_USER`.
 6. **Final Quality Gate:**
    - `cargo fmt --check` passes cleanly.
    - `cargo clippy --all-targets -- -D warnings` passes with zero warnings.

@@ -5,6 +5,7 @@ import id.neotica.auth.di.authModules
 import id.neotica.chat.ChatViewModel
 import id.neotica.chat.client.chatModules
 import id.neotica.domain.observer.ConnectivityObserver
+import id.neotica.friend.FriendViewModel
 import id.neotica.home.HomeViewModel
 import id.neotica.home.addchat.AddChatViewModel
 import id.neotica.ktor.ktorModule
@@ -27,6 +28,7 @@ val viewModelModules = module {
     viewModelOf(::HomeViewModel)
     viewModelOf(::AddChatViewModel)
     viewModelOf(::ChatViewModel)
+    viewModelOf(::FriendViewModel)
     viewModelOf(::MainViewModel)
     viewModelOf(::SplashViewModel)
 }

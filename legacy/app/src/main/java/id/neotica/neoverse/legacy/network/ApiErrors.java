@@ -37,6 +37,18 @@ public final class ApiErrors {
             if ("SELF_CONVERSATION".equals(code)) {
                 return "You cannot chat with yourself.";
             }
+            if ("SELF_FRIEND".equals(code)) {
+                return "You cannot add yourself.";
+            }
+            if ("ALREADY_FRIENDS".equals(code)) {
+                return "You are already friends.";
+            }
+            if ("FRIEND_REQUEST_EXISTS".equals(code)) {
+                return "A friend request already exists.";
+            }
+            if ("FRIEND_REQUEST_NOT_FOUND".equals(code)) {
+                return "Friend request not found.";
+            }
             if ("RATE_LIMITED".equals(code)) {
                 return "Too many requests. Try again later.";
             }

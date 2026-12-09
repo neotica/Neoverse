@@ -32,3 +32,7 @@ local.properties
 /iosApp/Neoverse.xcodeproj/project.xcworkspace/xcuserdata
 /iosApp/Neoverse.xcodeproj/project.xcworkspace/contents.xcworkspacedata
 /iosApp/Neoverse.xcodeproj/project.xcworkspace/xcshareddata
+#local keystores and scratch files
+*.jks
+*.keystore
+/temporary/

@@ -35,6 +35,7 @@ fun NavGraph(
         composable<Screen.Setting> { SettingView(paddingValues) }
 
         homeNavGraph(navController, paddingValues)
+        friendNavGraph(navController, paddingValues)
         profileNavGraph(navController, paddingValues, appVariant)
     }
 }

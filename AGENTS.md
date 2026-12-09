@@ -1,22 +1,22 @@
 # AGENTS.md
 
 ## Repo map
-Kotlin/Compose Multiplatform monorepo with several apps. `:app` is now a chat-only Neoverse app; the world/Alexandria features are hidden and no longer wired into it.
+Kotlin/Compose Multiplatform monorepo with several apps. `:app` is now a chat-and-friends Neoverse app; the world/Alexandria features are hidden and no longer wired into it.
 
-- `:app` — Neoverse Android phone app (`id.neotica.neoverse`). Current scope: auth, conversations, chat, profile. Koin entry: `app/src/main/kotlin/id/neotica/neoverse/di/CoreModules.kt`.
-- `legacy/` — standalone Neoverse Legacy chat app (`id.neotica.neoverse.legacy`) for old devices. Java 7 / API 3, its own Gradle project under `legacy/`; not part of the root build.
+- `:app` — Neoverse Android phone app (`id.neotica.neoverse`). Current scope: auth, conversations, friends, chat, profile. Koin entry: `app/src/main/kotlin/id/neotica/neoverse/di/CoreModules.kt`.
+- `legacy/` — standalone Neoverse Legacy chat + friends app (`id.neotica.neoverse.legacy`) for old devices. Java 7 / API 3, its own Gradle project under `legacy/`; not part of the root build.
 - `:neoversewear` — legacy Wear OS app (same applicationId). Out of scope for the chat refactor.
 - `:hadall` — legacy Alexandria app for Android + iOS. Android id `id.neotica.hadall`, Kotlin package `id.neotica.alexandria`, iOS framework `Hadall`. Out of scope.
 - `alexandria/` — Xcode project for the Hadall app. Not a Gradle module.
 - `iosApp/` — separate SwiftUI Neoverse iOS app; only embeds `core:core` + `core:domain`. Not part of the chat refactor.
 - `feature/alexandria` — shared KMP library still used by Hadall. No longer used by `:app`.
-- `feature/world`, `feature/tavern`, `feature/raven`, `feature/friend`, `core:ui`, `core:network`, `core:firebase` — legacy modules kept in the repo but not in `:app` dependencies.
+- `feature/world`, `feature/tavern`, `feature/raven`, `core:ui`, `core:network`, `core:firebase` — legacy modules kept in the repo but not in `:app` dependencies.
 
 ## Current backend
 - Auth and chat base URLs are configured in `core/core/src/commonMain/kotlin/id/neotica/neoverse/utils/Constants.kt` (`authBaseUrl`, `chatBaseUrl`, `chatWebSocketUrl`).
 - Auth: Neoserver auth.
 - Chat: Rust/Axum/SQLx Nusk service.
-- Backend contracts: `docs/nusk/BACKEND.md` and `docs/nusk/openapi.yaml`.
+- Backend contracts: `docs/nusk/BACKEND.md`, `docs/nusk/openapi.yaml`, and `docs/nusk/DATABASE.md`.
 - Auth uses access + refresh JWTs. Refresh through `GET /auth/reload` with the refresh token as bearer.
 
 ## Commands
@@ -24,7 +24,7 @@ Kotlin/Compose Multiplatform monorepo with several apps. `:app` is now a chat-on
   - `./gradlew :app:assembleDebug`
   - `./gradlew :app:testDebugUnitTest`
   - `./gradlew :app:installDebug` (device/emulator)
-- Focused module checks: `./gradlew :core:chat:compileDebugKotlin`, `:feature:auth:compileDebugKotlinAndroid`, `:feature:home:compileDebugKotlin`, `:feature:chat:compileDebugKotlin`.
+- Focused module checks: `./gradlew :core:chat:compileDebugKotlin`, `:feature:auth:compileDebugKotlinAndroid`, `:feature:home:compileDebugKotlin`, `:feature:chat:compileDebugKotlin`, `:feature:friend:compileDebugKotlin`.
 - Build/test the legacy chat app (standalone; JDK 8 required):
   - `cd legacy && JAVA_HOME=/path/to/jdk8 ./gradlew test assembleDebug`
   - `cd legacy && JAVA_HOME=/path/to/jdk8 ./gradlew assembleRelease`
@@ -52,18 +52,19 @@ Kotlin/Compose Multiplatform monorepo with several apps. `:app` is now a chat-on
   - `SessionRepositoryImpl` implements both `SessionRepository` and `TokenProvider`.
   - Login/register/verification/password reset follow the Neoserver auth contract.
 - Chat:
-  - `core:chat` is an Android-only Ktor REST + WebSocket module (`id.neotica.chat.client`).
+  - `core:chat` is an Android-only Ktor REST + WebSocket module (`id.neotica.chat.client`), including the Nusk friend REST API.
   - `ChatRealtimeClient` owns the WebSocket reconnect loop.
   - `ConversationRepositoryImpl` implements the domain `ConversationRepository`.
-  - No friends graph: add-chat uses exact username lookup through `POST /v1/conversations`.
+  - Friends are REST-only (no WebSocket events): request/list/accept/decline/cancel/unfriend. Add-chat still uses exact username lookup through `POST /v1/conversations`.
   - No push notifications, avatars, groups, or message attachments.
-- `core:domain` owns `Conversation`, `ChatMessage`, `ConversationRepository`, `SessionRepository`, and `TokenProvider`.
-- `:app` no longer depends on `core:database`, `core:network`, `core:firebase`, `core:camera`, `feature:world`, or `feature:friend`. Keep it that way.
+- `core:domain` owns `Conversation`, `ChatMessage`, `Friend`, `FriendRequest`, `ConversationRepository`, `FriendRepository`, `SessionRepository`, and `TokenProvider`.
+- `:app` depends on `feature:friend` (Nusk-based), but still must not depend on `core:database`, `core:network`, `core:firebase`, `core:camera`, or `feature:world`.
 - `core:database` now owns `ProfileEntity`/`ProfileDao` in `id.neotica.database.profile`; it no longer depends on `feature:profile`.
 - `core:ktor` installs `WebSockets` in its shared `HttpClient`; `core:chat` is the consumer.
 - Profile is minimal: username + default avatar + account actions. Profile editing/avatar/camera are not wired.
 - UI uses `core:ui-shared` (`id.neotica.ui.shared`). Legacy `core:ui` is only for the abandoned world/Wear modules.
-- Legacy chat (`legacy/`) mirrors the modern chat scope in a separate Java app: login/register/reset, conversation list, add chat by exact username, thread with REST history/send/delete, WebSocket primary with REST polling fallback, minimal settings/logout. It does not reuse modern Kotlin modules.
+- Legacy chat (`legacy/`) mirrors the modern chat + friends scope in a separate Java app: login/register/reset, conversation list, add chat by exact username, thread with REST history/send/delete, WebSocket primary with REST polling fallback, friend requests/list/accept/decline/cancel/unfriend, add friend, minimal settings/logout. It does not reuse modern Kotlin modules.
+- The old Firebase friend APIs in `core:domain`/`core:database`/`core:network` remain for out-of-scope `hadall`/`neoversewear`; do not wire them into `:app` or `legacy/`.
 - Active phone screens follow `XState` / `XViewModel` / `XView` / `XRoute`:
   - `XView` is stateless: no Koin, no `NavController`, no business `remember`.
   - `XRoute` owns Koin, event collection, navigation, and toast/dialog wiring.

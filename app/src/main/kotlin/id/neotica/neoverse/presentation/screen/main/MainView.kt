@@ -55,6 +55,11 @@ fun MainView() {
                 screen = RootScreen.HomeNav
             ),
             NavigationItem(
+                title = "Friends",
+                icon = painterResource(MR.images.ic_add_friend),
+                screen = RootScreen.FriendNav
+            ),
+            NavigationItem(
                 title = "Profile",
                 icon = painterResource(MR.images.ic_profile),
                 screen = RootScreen.ProfileNav

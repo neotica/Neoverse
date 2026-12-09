@@ -21,6 +21,8 @@ tags:
     description: 1:1 conversation inbox, creation, and per-user hiding.
   - name: Messages
     description: Message history and idempotent sending.
+  - name: Friends
+    description: Friend requests, kinships, and the friend list (REST only).
   - name: Account
     description: Account-deletion cleanup.
   - name: Internal
@@ -31,7 +33,7 @@ tags:
 servers:
   - url: /nusk
     description: Public deployment (reverse proxy strips `/nusk`).
-  - url: {baseUrl}
+  - url: http://127.0.0.1:8078
     description: Local development (no prefix).
 
 security:
@@ -206,6 +208,133 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
 
+  /v1/friends:
+    get:
+      tags: [Friends]
+      summary: List accepted friends
+      description: Returns the caller's full accepted friend list (unpaginated), ordered by `friendsSince` descending.
+      responses:
+        '200':
+          description: Accepted friends.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/friends/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    delete:
+      tags: [Friends]
+      summary: Remove a friend
+      description: Deletes the kinship if present. Idempotent.
+      responses:
+        '204':
+          description: Friend removed (or already absent).
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/friends/requests:
+    get:
+      tags: [Friends]
+      summary: List pending friend requests
+      description: Returns all pending requests involving the caller, ordered by `createdAt` descending. Each item has `direction` `incoming` or `outgoing`.
+      responses:
+        '200':
+          description: Pending requests.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendRequestList'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    post:
+      tags: [Friends]
+      summary: Send a friend request
+      description: |
+        Resolves the exact username through auth3 and creates a pending request.
+        Rejects self-requests, existing kinships, and duplicate/reverse pending
+        requests. Rate limit: 10 requests / minute / user.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateFriendRequest'
+            example:
+              username: jdoe
+      responses:
+        '201':
+          description: Friend request created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FriendRequest'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/FriendConflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/friends/requests/{requestId}:
+    parameters:
+      - $ref: '#/components/parameters/FriendRequestId'
+    delete:
+      tags: [Friends]
+      summary: Decline or cancel a friend request
+      description: The receiver declines; the sender cancels. Deletes only if the caller is the sender or receiver.
+      responses:
+        '204':
+          description: Request removed.
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /v1/friends/requests/{requestId}/accept:
+    parameters:
+      - $ref: '#/components/parameters/FriendRequestId'
+    post:
+      tags: [Friends]
+      summary: Accept a friend request
+      description: Only the receiver can accept. Creates the ordered kinship, deletes the request, and returns the new friend.
+      responses:
+        '200':
+          description: Friendship created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Friend'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
   /v1/me:
     delete:
       tags: [Account]
@@ -336,6 +465,14 @@ components:
       schema:
         type: string
         format: uuid
+    FriendRequestId:
+      name: requestId
+      in: path
+      required: true
+      description: Friend request UUID.
+      schema:
+        type: string
+        format: uuid
     Before:
       name: before
       in: query
@@ -409,6 +546,15 @@ components:
           example:
             code: CONVERSATION_CONFLICT
             message: Conversation conflict
+    FriendConflict:
+      description: Friend request conflict (`ALREADY_FRIENDS` or `FRIEND_REQUEST_EXISTS`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: FRIEND_REQUEST_EXISTS
+            message: Friend request already pending
     RateLimited:
       description: Per-user rate limit exceeded.
       headers:
@@ -574,6 +720,80 @@ components:
           maxLength: 4000
           description: Trimmed before validation; counted in Unicode scalar values.
 
+    Friend:
+      type: object
+      required: [id, username, avatarUrl, friendsSince]
+      properties:
+        id:
+          type: string
+          format: uuid
+        username:
+          type: string
+        avatarUrl:
+          type: string
+          nullable: true
+          description: Always null in v1.
+        friendsSince:
+          type: integer
+          format: int64
+          description: Unix epoch milliseconds when the kinship was created.
+      example:
+        id: e7e4b3bd-4f5f-4a9d-8df2-7ee5c3e9b3e1
+        username: jdoe
+        avatarUrl: null
+        friendsSince: 1780000005000
+
+    FriendList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Friend'
+
+    CreateFriendRequest:
+      type: object
+      required: [username]
+      properties:
+        username:
+          type: string
+          description: Exact username, trimmed before lookup. Empty values return 400 INVALID_REQUEST.
+
+    FriendRequest:
+      type: object
+      required: [id, peer, direction, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        peer:
+          $ref: '#/components/schemas/Peer'
+        direction:
+          type: string
+          enum: [incoming, outgoing]
+        createdAt:
+          type: integer
+          format: int64
+          description: Unix epoch milliseconds.
+      example:
+        id: '01950f8d-8f3c-764b-9fc1-7b2f4f1a1c22'
+        peer:
+          id: e7e4b3bd-4f5f-4a9d-8df2-7ee5c3e9b3e1
+          username: jdoe
+          avatarUrl: null
+        direction: outgoing
+        createdAt: 1780000000000
+
+    FriendRequestList:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/FriendRequest'
+
     MessageCreatedEvent:
       type: object
       required: [type, conversationId, message]
@@ -607,11 +827,15 @@ components:
             - INVALID_REQUEST
             - SELF_CONVERSATION
             - EMPTY_MESSAGE
+            - SELF_FRIEND
             - UNAUTHORIZED
             - NOT_A_MEMBER
             - USER_NOT_FOUND
             - CONVERSATION_NOT_FOUND
+            - FRIEND_REQUEST_NOT_FOUND
             - CONVERSATION_CONFLICT
+            - ALREADY_FRIENDS
+            - FRIEND_REQUEST_EXISTS
             - RATE_LIMITED
             - INTERNAL_ERROR
         message:
