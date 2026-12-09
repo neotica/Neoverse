@@ -16,9 +16,15 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <activity android:name=".feature.auth.login.ui.LoginActivity" />
-        <activity android:name=".feature.auth.forgotpassword.ui.ForgotPasswordActivity" />
-        <activity android:name=".feature.auth.register.ui.RegisterActivity" />
+        <activity
+            android:name=".feature.auth.login.ui.LoginActivity"
+            android:windowSoftInputMode="stateHidden|adjustResize" />
+        <activity
+            android:name=".feature.auth.forgotpassword.ui.ForgotPasswordActivity"
+            android:windowSoftInputMode="stateHidden|adjustResize" />
+        <activity
+            android:name=".feature.auth.register.ui.RegisterActivity"
+            android:windowSoftInputMode="stateHidden|adjustResize" />
         <activity android:name=".feature.settings.ui.SettingsActivity" />
         <activity
             android:name=".feature.addchat.ui.AddChatActivity"
