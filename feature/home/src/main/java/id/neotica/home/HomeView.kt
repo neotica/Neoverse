@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.dp
 import dev.icerock.moko.resources.compose.painterResource
 import id.neotica.domain.model.chat.Conversation
 import id.neotica.domain.utils.convertLongToTime
-import id.neotica.res.MR
+import id.neotica.res.*
 import id.neotica.ui.shared.components.BasicScaffold
 import id.neotica.ui.shared.components.ChatListItem
 import id.neotica.ui.shared.components.ControlledNeoSearchBar

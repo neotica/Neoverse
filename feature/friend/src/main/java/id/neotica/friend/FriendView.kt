@@ -30,7 +30,7 @@ import dev.icerock.moko.resources.compose.painterResource
 import id.neotica.domain.model.chat.Friend
 import id.neotica.domain.model.chat.FriendRequest
 import id.neotica.domain.model.chat.FriendRequestDirection
-import id.neotica.res.MR
+import id.neotica.res.*
 import id.neotica.ui.shared.components.BasicScaffold
 import id.neotica.ui.shared.components.LoadingIndicator
 import id.neotica.ui.shared.components.ToastHost

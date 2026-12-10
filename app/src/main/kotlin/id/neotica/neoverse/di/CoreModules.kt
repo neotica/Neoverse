@@ -13,7 +13,7 @@ import id.neotica.neoverse.presentation.screen.SplashViewModel
 import id.neotica.neoverse.presentation.screen.main.MainViewModel
 import id.neotica.neoverse.utils.connectionchecker.AndroidConnectivityObserver
 import id.neotica.profile.di.profileModules
-import id.neotica.res.MR
+import id.neotica.res.*
 import id.neotica.state.AppVariant
 import org.koin.core.context.startKoin
 import org.koin.core.module.dsl.viewModelOf

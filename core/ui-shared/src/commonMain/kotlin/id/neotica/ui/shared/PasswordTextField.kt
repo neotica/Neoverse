@@ -28,7 +28,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import dev.icerock.moko.resources.compose.painterResource
-import id.neotica.res.MR
+import id.neotica.res.*
 
 @Composable
 fun PasswordTextField(

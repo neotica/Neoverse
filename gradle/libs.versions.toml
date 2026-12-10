@@ -3,12 +3,12 @@ android-compileSdk = "37"
 android-minSdk = "26"
 android-targetSdk = "37"
 kermit = "2.0.6"
-kotlin = "2.2.0"
-agp = "8.11.1"
-ksp = "2.2.0-2.0.2"
-coreKtx = "1.15.0"
-lifecycleRuntimeKtx = "2.9.0"
-coroutines = "1.9.0"
+kotlin = "2.5.0"
+agp = "9.4.1"
+ksp = "2.5.0-2.0.2"
+coreKtx = "1.19.0"
+lifecycleRuntimeKtx = "2.11.0"
+coroutines = "1.11.0"
 #testing
 mockitoCore = "5.14.2"
 junitJupiter = "5.11.1"
@@ -16,19 +16,19 @@ junit = "4.13.2"
 junitVersion = "1.2.1"
 espressoCore = "3.6.1"
 #serialization
-serialization = "1.9.0"
+serialization = "1.13.0"
 #splashscreen
-coreSplashscreen = "1.0.1"
+coreSplashscreen = "1.2.0"
 #cameraX
 cameraxVersion = "1.4.1"
 #koin
-koinMultiplatform = "4.1.0"
+koinMultiplatform = "4.2.2"
 #compose
-activityCompose = "1.10.1"
+activityCompose = "1.13.0"
 composeBom = "2025.05.00"
-navigationCompose = "2.9.1"
-composeMultiplatform = "1.8.2"
-jetbrainsComposeAdaptive = "1.1.1"
+navigationCompose = "2.10.0"
+composeMultiplatform = "1.13.0"
+jetbrainsComposeAdaptive = "1.3.0"
 #firebase
 firebaseBom = "33.6.0"
 firebaseFirestoreKtx = "25.1.0"
@@ -39,7 +39,7 @@ loggingInterceptor = "4.9.0"
 converterGson = "2.11.0"
 converterMoshi = "2.9.0"
 #coil
-coil = "3.2.0"
+coil = "3.7.0"
 #droidcore
 droidcore = "1.2.6"
 droidcore-maven = "1.3.1.3"
@@ -53,14 +53,14 @@ androidx-wear-compose = "1.5.0-alpha07"
 room = "2.7.0"
 sqlite = "2.5.1"
 #ktor
-ktor = "3.1.2"
+ktor = "3.6.2"
 #moko
-moko = "0.25.0"
+moko = "0.27.1"
 #haze
 haze = "1.2.0"
 runner = "1.5.2"
 core = "1.5.0"
-securityCrypto = "1.1.0-alpha06"
+securityCrypto = "1.1.0"
 
 [libraries]
 #kotlin

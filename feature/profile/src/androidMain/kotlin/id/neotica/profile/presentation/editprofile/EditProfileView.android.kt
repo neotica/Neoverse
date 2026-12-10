@@ -30,7 +30,7 @@ import androidx.navigation.NavController
 import dev.icerock.moko.resources.compose.painterResource
 import id.neotica.profile.presentation.ProfileViewModel
 import id.neotica.profile.utils.compressUri
-import id.neotica.res.MR
+import id.neotica.res.*
 import id.neotica.routes.RootScreen
 import id.neotica.routes.Screen
 import id.neotica.ui.shared.components.BasicScaffold

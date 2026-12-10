@@ -26,7 +26,7 @@ import androidx.navigation.compose.rememberNavController
 import co.touchlab.kermit.Logger
 import dev.icerock.moko.resources.compose.painterResource
 import id.neotica.neoverse.presentation.navigation.NavGraph
-import id.neotica.res.MR
+import id.neotica.res.*
 import id.neotica.routes.RootScreen
 import id.neotica.routes.Screen
 import id.neotica.ui.shared.components.navigation.CustomNavBar
