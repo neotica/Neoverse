@@ -3,7 +3,7 @@ name: Legacy Builds
 on:
   push:
     branches: [ "develop", "main" ]
-    tags: [ "v*" ]
+    tags: [ "v*", "legacy-v*" ]
   pull_request:
     branches: [ "develop", "main" ]
   workflow_dispatch:
@@ -34,12 +34,25 @@ jobs:
             echo "Could not read versionName from legacy/app/build.gradle" >&2
             exit 1
           fi
+          TAG_VERSION=""
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
             NAME="NeoverseLegacy-v${VERSION}.apk"
+            case "$GITHUB_REF_NAME" in
+              legacy-*)
+                if [ "$GITHUB_REF_NAME" != "legacy-v${VERSION}" ]; then
+                  echo "Legacy tag $GITHUB_REF_NAME does not match versionName $VERSION." >&2
+                  exit 1
+                fi
+                TAG_VERSION="${GITHUB_REF_NAME#legacy-}"
+                ;;
+              *)
+                TAG_VERSION="$GITHUB_REF_NAME"
+                ;;
+            esac
           else
             NAME="NeoverseLegacy-v${VERSION}-${GITHUB_RUN_NUMBER}.apk"
           fi
-          if [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [ -n "$TAG_VERSION" ] && [[ "$TAG_VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             PRERELEASE=false
           else
             PRERELEASE=true
@@ -170,6 +183,45 @@ jobs:
           APK=$(find app/build/outputs/apk -maxdepth 1 -name "*-release.apk" | head -n 1)
           test -n "$APK"
           echo "apk-path=$APK" >> "$GITHUB_OUTPUT"
+
+      - name: Verify Cupcake resources
+        working-directory: legacy
+        env:
+          ANDROID_HOME: ${{ runner.temp }}/android-sdk
+        run: |
+          APK="${{ steps.apk.outputs.apk-path }}"
+          AAPT="$ANDROID_HOME/build-tools/25.0.0/aapt"
+          test -f "$APK"
+
+          DEFAULT_RESOURCES=$("$AAPT" dump resources "$APK" \
+            | awk '/config \(default\):/{inblk=1; next} /^      config /{inblk=0} inblk')
+
+          for RESOURCE in \
+            drawable/ic_launcher \
+            drawable/ic_add \
+            drawable/ic_arrow_back_3 \
+            drawable/ic_delete \
+            drawable/ic_eye_open \
+            drawable/ic_eye_closed \
+            drawable/bg_focusable; do
+            if ! printf '%s\n' "$DEFAULT_RESOURCES" | grep -q ":$RESOURCE:"; then
+              echo "::error::$RESOURCE has no default-config resource; Cupcake cannot load it." >&2
+              exit 1
+            fi
+          done
+
+          if "$AAPT" dump resources "$APK" | grep -q 'mipmap/ic_launcher'; then
+            echo "::error::mipmap/ic_launcher is still packaged; Cupcake cannot load it." >&2
+            exit 1
+          fi
+
+          ICON=$("$AAPT" dump badging "$APK" \
+            | sed -n "s/.*application-icon-120:'\([^']*\)'.*/\1/p" \
+            | head -n 1)
+          if [ "$ICON" != "res/drawable/ic_launcher.png" ]; then
+            echo "::error::launcher icon is not the default drawable: $ICON" >&2
+            exit 1
+          fi
 
       - name: Verify APK signature
         working-directory: legacy
