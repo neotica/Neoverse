@@ -19,6 +19,7 @@ public class AuthManager {
     private static final String KEY_EXPIRATION_TIME = "expiration_time";
     private static final String KEY_USER_ID = "user_id";
     private static final String KEY_USERNAME = "username";
+    private static final String KEY_OS_SSO_OPTED_OUT = "os_sso_opted_out";
 
     private final SharedPreferences prefs;
 
@@ -28,21 +29,27 @@ public class AuthManager {
 
     public synchronized void saveSession(String token, String refreshToken, long expirationTime,
                                          String userId, String username) {
-        prefs.edit()
+        SharedPreferences.Editor editor = prefs.edit()
                 .putString(KEY_TOKEN, token)
                 .putString(KEY_REFRESH_TOKEN, refreshToken)
                 .putLong(KEY_EXPIRATION_TIME, expirationTime)
                 .putString(KEY_USER_ID, userId)
-                .putString(KEY_USERNAME, username)
-                .commit();
+                .putString(KEY_USERNAME, username);
+        if (token != null && token.length() > 0) {
+            editor.putBoolean(KEY_OS_SSO_OPTED_OUT, false);
+        }
+        editor.commit();
     }
 
     public synchronized void saveTokens(String token, String refreshToken, long expirationTime) {
-        prefs.edit()
+        SharedPreferences.Editor editor = prefs.edit()
                 .putString(KEY_TOKEN, token)
                 .putString(KEY_REFRESH_TOKEN, refreshToken)
-                .putLong(KEY_EXPIRATION_TIME, expirationTime)
-                .commit();
+                .putLong(KEY_EXPIRATION_TIME, expirationTime);
+        if (token != null && token.length() > 0) {
+            editor.putBoolean(KEY_OS_SSO_OPTED_OUT, false);
+        }
+        editor.commit();
     }
 
     public synchronized void saveUserInfo(String userId, String username) {
@@ -77,6 +84,16 @@ public class AuthManager {
         return token != null && token.length() > 0;
     }
 
+    public synchronized boolean isOsSsoOptedOut() {
+        return prefs.getBoolean(KEY_OS_SSO_OPTED_OUT, false);
+    }
+
+    public synchronized void setOsSsoOptedOut(boolean optedOut) {
+        SharedPreferences.Editor editor = prefs.edit();
+        editor.putBoolean(KEY_OS_SSO_OPTED_OUT, optedOut);
+        editor.commit();
+    }
+
     public synchronized boolean isExpired() {
         return isExpiredAt(System.currentTimeMillis() / 1000L);
     }
@@ -108,13 +125,14 @@ public class AuthManager {
     }
 
     public synchronized void clear() {
-        prefs.edit()
+        SharedPreferences.Editor editor = prefs.edit()
                 .remove(KEY_TOKEN)
                 .remove(KEY_REFRESH_TOKEN)
                 .remove(KEY_EXPIRATION_TIME)
                 .remove(KEY_USER_ID)
-                .remove(KEY_USERNAME)
-                .commit();
+                .remove(KEY_USERNAME);
+        editor.putBoolean(KEY_OS_SSO_OPTED_OUT, true);
+        editor.commit();
     }
 
     public synchronized String getUsernameFromToken() {

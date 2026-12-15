@@ -3,6 +3,7 @@
     package="id.neotica.neoverse.legacy">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="id.neotica.permission.READ_NEOTICA_ACCOUNT" />
 
     <application
         android:name=".NeoverseLegacyApp"

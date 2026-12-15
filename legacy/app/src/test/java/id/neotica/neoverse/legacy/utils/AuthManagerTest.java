@@ -15,7 +15,9 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.Mockito.anyBoolean;
 import static org.mockito.Mockito.anyLong;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.anyString;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -36,6 +38,7 @@ public class AuthManagerTest {
         when(prefs.edit()).thenReturn(editor);
         when(editor.putString(anyString(), anyString())).thenReturn(editor);
         when(editor.putLong(anyString(), anyLong())).thenReturn(editor);
+        when(editor.putBoolean(anyString(), anyBoolean())).thenReturn(editor);
         when(editor.remove(anyString())).thenReturn(editor);
         auth = new AuthManager(context);
     }
@@ -49,6 +52,7 @@ public class AuthManagerTest {
         verify(editor).putLong("expiration_time", 123L);
         verify(editor).putString("user_id", "user-1");
         verify(editor).putString("username", "john");
+        verify(editor).putBoolean("os_sso_opted_out", false);
         verify(editor).commit();
     }
 
@@ -59,6 +63,7 @@ public class AuthManagerTest {
         verify(editor).putString("jwt_token", "jwt");
         verify(editor).putString("refresh_token", "refresh");
         verify(editor).putLong("expiration_time", 456L);
+        verify(editor).putBoolean("os_sso_opted_out", false);
         verify(editor).commit();
     }
 
@@ -140,6 +145,31 @@ public class AuthManagerTest {
         verify(editor).remove("expiration_time");
         verify(editor).remove("user_id");
         verify(editor).remove("username");
+        verify(editor).putBoolean("os_sso_opted_out", true);
+        verify(editor).commit();
+    }
+
+    @Test
+    public void saveSession_withEmptyTokenDoesNotClearOsSsoOptOut() {
+        auth.saveSession("", "refresh", 123L, "user-1", "john");
+
+        verify(editor, never())
+                .putBoolean("os_sso_opted_out", false);
+        verify(editor).commit();
+    }
+
+    @Test
+    public void isOsSsoOptedOut_readsPreference() {
+        when(prefs.getBoolean("os_sso_opted_out", false)).thenReturn(true);
+
+        assertTrue(auth.isOsSsoOptedOut());
+    }
+
+    @Test
+    public void setOsSsoOptedOut_persistsAndCommits() {
+        auth.setOsSsoOptedOut(true);
+
+        verify(editor).putBoolean("os_sso_opted_out", true);
         verify(editor).commit();
     }
 }

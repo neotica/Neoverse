@@ -41,6 +41,7 @@ Kotlin/Compose Multiplatform monorepo. `:app` is a chat-and-friends Neoverse app
 - Legacy backend URLs are hardcoded in `legacy/app/build.gradle` and mirror the modern app with HTTP/WS: `http://dev.neotica.id`, `http://dev.neotica.id/nusk`, `ws://dev.neotica.id/nusk/v1/ws`.
 - Legacy CI signs with `KEYSTORE_BASE_64`, `RELEASE_KEYSTORE_ALIAS`, `RELEASE_KEYSTORE_PASSWORD`, and `RELEASE_KEY_PASSWORD` when present; pull requests are debug-signed, and tagged builds require a valid keystore and attach the legacy APK to the combined GitHub Release. Tagged builds also POST the signed legacy APK to `https://public.neotica.id/publish` (HoloMarket, no auth; `200`/`202` are success). Legacy builds do not use Firebase.
 - Legacy Cupcake (API 3) resources must have an unqualified `res/drawable/<name>.png` default. Density-qualified PNGs are packaged as `-v4`, and mipmap/vector-only resources are versioned `-v4`/`-v21`, so Android 1.5 cannot load them. The launcher is `@drawable/ic_launcher`, never `@mipmap/ic_launcher`; add default + density PNGs whenever adding an icon used on old screens.
+- Legacy startup imports the NeoticaOS SSO session from `content://id.neotica.setup.account/session` when the provider is available. `AuthManager` records an opt-out on explicit logout/401 so bootstrap never overrides it; stock Android and unavailable/denied providers fall back to the existing manual login flow.
 
 ## Architecture notes
 - Routes live in `core/routes/src/commonMain/kotlin/id/neotica/routes/Screen.kt`. The phone chat uses `Screen.Conversation`.
