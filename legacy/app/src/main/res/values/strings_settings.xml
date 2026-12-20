@@ -2,5 +2,7 @@
 <resources>
     <string name="settings_title">Settings</string>
     <string name="settings_signed_in_as">Signed in as %1$s</string>
+    <string name="settings_check_update">Check for updates</string>
+    <string name="settings_holomarket_missing">HoloMarket is not installed. Install HoloMarket to check for updates.</string>
     <string name="settings_logout">Log out</string>
 </resources>
